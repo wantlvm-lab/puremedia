@@ -1,5 +1,8 @@
 # PureMedia · 全平台多媒体无水印提取工具
 
+> **在线体验（公网多用户模式）**：[https://puremedia.onrender.com/](https://puremedia.onrender.com/)  
+> （托管于 Render 免费版，若长时间无人访问首次打开需等待约 30～50 秒冷启动；所有设置与可选 Cookie 仅保存在访客本地浏览器中。）
+
 输入 **YouTube、X (Twitter)、TikTok、抖音、小红书** 的视频、图片、GIF 链接或 App 分享文案，自动识别平台，提取原始无水印视频、原图、真 `.gif` 动图、实况图与背景原声。支持在线预览、多画质选择、实时进度条（解析 & FFmpeg 合并 / GIF 转换）、日期+随机字符统一命名以及一键打包 ZIP 下载。
 
 ## 特性亮点
