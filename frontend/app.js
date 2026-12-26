@@ -8,7 +8,7 @@
 
   const PLATFORM_PATTERNS = [
     { id: "youtube", name: "YouTube", re: /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i },
-    { id: "x", name: "X (Twitter)", re: /(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|t\.co)\//i },
+    { id: "x", name: "X (Twitter)", re: /(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|t\.co)\//i },
     { id: "tiktok", name: "TikTok", re: /tiktok\.com/i },
     { id: "douyin", name: "抖音", re: /(?:douyin\.com|iesdouyin\.com)/i },
     { id: "xiaohongshu", name: "小红书", re: /(?:xiaohongshu\.com|xhslink\.com|rednote\.com)/i },
@@ -95,17 +95,82 @@
     localStorage.setItem(PUBLIC_PREFS_KEY, JSON.stringify(prefs));
   }
 
+  function detectTargetPlatformId(inputText) {
+    const raw = String(inputText || "");
+    const urlMatch = raw.match(/https?:\/\/[^\s<>"'`\u3000]+/i);
+    let candidate = urlMatch ? urlMatch[0] : "";
+    if (!candidate) {
+      const bareMatch = raw.match(
+        /(?:^|[\s\u3000])((?:www\.|m\.|vm\.|vt\.|v\.|music\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|t\.co|tiktok\.com|douyin\.com|iesdouyin\.com|xiaohongshu\.com|xhslink\.com|rednote\.com)\/[^\s<>"'`\u3000]+)/i
+      );
+      if (bareMatch) candidate = `https://${bareMatch[1]}`;
+    }
+    if (!candidate) return null;
+    candidate = candidate.split(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/)[0];
+
+    try {
+      let host = new URL(candidate).hostname.toLowerCase();
+      if (host.startsWith("www.")) host = host.slice(4);
+      if (
+        host === "youtu.be" ||
+        host === "youtube.com" ||
+        host.endsWith(".youtube.com") ||
+        host === "youtube-nocookie.com"
+      ) {
+        return "youtube";
+      }
+      if (
+        host === "x.com" ||
+        host.endsWith(".x.com") ||
+        host === "twitter.com" ||
+        host.endsWith(".twitter.com") ||
+        host === "fxtwitter.com" ||
+        host === "vxtwitter.com" ||
+        host === "fixupx.com" ||
+        host === "fixvx.com" ||
+        host === "t.co"
+      ) {
+        return "x";
+      }
+      if (host === "tiktok.com" || host.endsWith(".tiktok.com")) {
+        return "tiktok";
+      }
+      if (
+        host === "douyin.com" ||
+        host.endsWith(".douyin.com") ||
+        host === "iesdouyin.com" ||
+        host.endsWith(".iesdouyin.com")
+      ) {
+        return "douyin";
+      }
+      if (
+        host === "xiaohongshu.com" ||
+        host.endsWith(".xiaohongshu.com") ||
+        host === "xhslink.com" ||
+        host.endsWith(".xhslink.com") ||
+        host === "rednote.com" ||
+        host.endsWith(".rednote.com")
+      ) {
+        return "xiaohongshu";
+      }
+    } catch {
+      for (const p of PLATFORM_PATTERNS) {
+        if (p.re.test(candidate)) return p.id;
+      }
+    }
+    return null;
+  }
+
   function buildExtractRequestBody(inputText) {
     const body = { input: inputText };
     if (deployMode === "public") {
       const prefs = loadPublicPrefs();
       body.allow_third_party_apis = Boolean(prefs.allow_third_party_apis);
-      const nonEmpty = {};
-      for (const [k, v] of Object.entries(prefs.cookies || {})) {
-        if (typeof v === "string" && v.trim()) nonEmpty[k] = v.trim();
-      }
-      if (Object.keys(nonEmpty).length > 0) {
-        body.cookies = nonEmpty;
+      // Privacy minimization: only attach the cookie for the single detected target platform
+      const targetPlatform = detectTargetPlatformId(inputText);
+      const rawCookie = targetPlatform ? prefs.cookies?.[targetPlatform] : null;
+      if (typeof rawCookie === "string" && rawCookie.trim()) {
+        body.cookies = { [targetPlatform]: rawCookie.trim() };
       }
     }
     return body;
