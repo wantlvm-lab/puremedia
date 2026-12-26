@@ -1,0 +1,13 @@
+services:
+  puremedia:
+    build: .
+    image: puremedia:latest
+    container_name: puremedia
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      - PUREMEDIA_MODE=public
+      - PUREMEDIA_CORS_ORIGINS=*
+      - PUREMEDIA_MAX_CONCURRENT_JOBS=4
+      - PUREMEDIA_RATE_LIMIT_PER_MIN=30

@@ -1,0 +1,12 @@
+.git/
+.github/
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.puremedia_settings.json
+.env
+downloads/
+tests/
+.DS_Store

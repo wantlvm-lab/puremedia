@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PureMedia · 全平台多媒体无水印提取工具</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="currentColor" fill-opacity="0.14" stroke="currentColor" stroke-width="1.6"/>
+            <path d="M11.2 9.5L19 14L11.2 18.5V9.5Z" fill="currentColor"/>
+            <circle cx="20.5" cy="7.5" r="2.2" fill="#34D399"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">PureMedia</span>
+          <span class="brand-tag">无水印原画提取</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="privacyModePill" class="mode-pill local-only" type="button" title="当前仅直连目标平台官方与本机 yt-dlp，不调用第三方解析 API；点击前往设置">
+          <span class="status-dot"></span>
+          <span id="privacyModeText">纯本地模式</span>
+        </button>
+        <div id="engineStatusPill" class="engine-pill" title="本地解析引擎状态">
+          <span class="status-dot"></span>
+          <span id="engineStatusText">引擎检测中…</span>
+        </div>
+        <button id="settingsBtn" class="icon-btn" type="button" title="Cookie 与解析设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+          </svg>
+          <span>设置</span>
+        </button>
+        <button id="themeToggleBtn" class="icon-btn icon-only" type="button" title="切换深色/浅色主题" aria-label="切换主题">
+          <svg id="themeIconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-badge">自动识别平台 · 保留原始画质 · 无平台水印</div>
+      <h1 class="hero-title">全平台多媒体无水印提取</h1>
+      <p class="hero-subtitle">
+        直接粘贴链接或 App 分享文案，自动解析原始高清视频、无损原图、实况图与背景原声。
+      </p>
+
+      <div class="extractor-card">
+        <div class="input-header">
+          <div id="detectedPlatformBar" class="detected-bar">
+            <span class="detected-placeholder">等待粘贴链接（支持多行批量提取）</span>
+          </div>
+          <div class="input-tools">
+            <button id="pasteBtn" class="mini-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              粘贴
+            </button>
+            <button id="clearBtn" class="mini-btn hidden" type="button">清空</button>
+          </div>
+        </div>
+
+        <div class="textarea-wrap">
+          <textarea
+            id="urlInput"
+            rows="3"
+            spellcheck="false"
+            placeholder="粘贴 YouTube、X、TikTok、抖音或小红书的视频/图片链接，或直接粘贴 App 分享文案……&#10;支持一次粘贴多条链接（每行一条）批量提取"
+          ></textarea>
+        </div>
+
+        <div class="input-footer">
+          <div class="shortcut-hint">
+            <kbd>⌘</kbd> / <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 快速解析
+          </div>
+          <button id="extractBtn" class="primary-btn" type="button">
+            <span class="btn-label">立即提取</span>
+            <span class="btn-spinner hidden" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="platform-strip" aria-label="支持的平台">
+        <div class="platform-chip" data-platform="youtube">
+          <span class="chip-dot yt"></span>
+          <span class="chip-name">YouTube</span>
+          <span class="chip-cap">4K/原画 · 音频 · 封面</span>
+        </div>
+        <div class="platform-chip" data-platform="x">
+          <span class="chip-dot x"></span>
+          <span class="chip-name">X (Twitter)</span>
+          <span class="chip-cap">orig原图 · 视频 · 真GIF</span>
+        </div>
+        <div class="platform-chip" data-platform="tiktok">
+          <span class="chip-dot tt"></span>
+          <span class="chip-name">TikTok</span>
+          <span class="chip-cap">无水印视频 · 图集 · 原声</span>
+        </div>
+        <div class="platform-chip" data-platform="douyin">
+          <span class="chip-dot dy"></span>
+          <span class="chip-name">抖音</span>
+          <span class="chip-cap">无水印原画 · 图文 · 实况</span>
+        </div>
+        <div class="platform-chip" data-platform="xiaohongshu">
+          <span class="chip-dot xhs"></span>
+          <span class="chip-name">小红书</span>
+          <span class="chip-cap">原始母片 · 无水印原图 · 实况</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="errorBanner" class="error-banner hidden" role="alert">
+      <div class="error-icon">!</div>
+      <div class="error-body">
+        <div class="error-title">解析未成功</div>
+        <div id="errorMessage" class="error-message"></div>
+      </div>
+      <button id="errorSettingsBtn" class="secondary-btn hidden" type="button">打开设置</button>
+    </section>
+
+    <section id="loadingSection" class="loading-card hidden" aria-live="polite">
+      <div class="loading-head">
+        <div class="loading-head-left">
+          <div class="loading-spinner"></div>
+          <div class="loading-text">
+            <div id="loadingTitle" class="loading-title">正在识别平台并提取无水印原始媒体…</div>
+            <div id="loadingSub" class="loading-sub">正在解析短链重定向、剔除水印参数并探测最高画质流</div>
+          </div>
+        </div>
+        <div class="loading-meta">
+          <span id="loadingPercent" class="loading-percent">0%</span>
+          <span id="loadingElapsed" class="loading-elapsed">0.0s</span>
+          <button id="cancelExtractBtn" class="mini-btn" type="button">取消</button>
+        </div>
+      </div>
+      <div id="extractProgressBar" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div id="extractProgressFill" class="progress-fill shimmer" style="width: 6%"></div>
+      </div>
+    </section>
+
+    <section id="resultsRoot" class="results-root"></section>
+
+    <section id="historySection" class="history-section hidden">
+      <div class="section-head">
+        <h2>最近提取记录</h2>
+        <button id="clearHistoryBtn" class="text-btn" type="button">清空记录</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>PureMedia 本地隐私优先 · 所有媒体流经本机直接提取与代理下载 · 仅限合法个人学习与备份使用</p>
+  </footer>
+
+  <!-- Lightbox Modal for full-resolution image inspection -->
+  <div id="lightboxModal" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="原图预览">
+    <div class="lightbox-backdrop"></div>
+    <div class="lightbox-toolbar">
+      <div id="lightboxCaption" class="lightbox-caption"></div>
+      <div class="lightbox-actions">
+        <a id="lightboxDownload" class="secondary-btn" download>下载原图</a>
+        <button id="lightboxClose" class="icon-btn icon-only" type="button" aria-label="关闭">✕</button>
+      </div>
+    </div>
+    <button id="lightboxPrev" class="lightbox-nav prev" type="button" aria-label="上一张">‹</button>
+    <div class="lightbox-stage">
+      <img id="lightboxImg" src="" alt="原图预览" />
+    </div>
+    <button id="lightboxNext" class="lightbox-nav next" type="button" aria-label="下一张">›</button>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Cookie 与解析设置">
+    <div class="modal-backdrop"></div>
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h3>解析与 Cookie 设置</h3>
+          <p class="modal-sub">默认纯本地直连；遇到风控验证、登录限制或解析受限时，可按需开启第三方回退或配置本地 Cookie。</p>
+        </div>
+        <button id="settingsCloseBtn" class="icon-btn icon-only" type="button" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="publicModeBanner" class="cookie-import-notice success hidden">
+          当前运行在<strong>公网多用户模式</strong>：您的设置与可选 Cookie 仅保存在您当前浏览器的 <code>localStorage</code> 中，提取时随当次请求提交，服务端绝不落盘、绝不与其他访客共享。
+        </div>
+
+        <div class="setting-group toggle-card">
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <label class="setting-label" for="allowThirdPartyToggle">允许第三方公开解析回退</label>
+              <p class="setting-help">
+                默认关闭（纯本地模式）：仅直连目标平台官方接口与本机 <code>yt-dlp</code>，不向任何第三方发送链接。开启后，仅在 X (Twitter) 或 TikTok 本地解析失败时回退调用 FxTwitter / VxTwitter / TikWM（不会发送你的本地 Cookie）。
+              </p>
+            </div>
+            <label class="switch" aria-label="允许第三方公开解析回退">
+              <input id="allowThirdPartyToggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="localBrowserCookiesDivider" class="divider"></div>
+
+        <div id="localBrowserCookiesSection" class="setting-group">
+          <label class="setting-label" for="browserCookiesSelect">
+            自动读取本机浏览器 Cookie（供 yt-dlp 引擎使用）
+          </label>
+          <select id="browserCookiesSelect" class="select-input">
+            <option value="">不启用（默认）</option>
+            <option value="chrome">Google Chrome</option>
+            <option value="safari">Safari</option>
+            <option value="edge">Microsoft Edge</option>
+            <option value="firefox">Firefox</option>
+            <option value="brave">Brave</option>
+          </select>
+          <p class="setting-help">适用于 YouTube 机器人验证、受限内容或抖音/小红书备选提取。</p>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="setting-group">
+          <div id="platformCookiesLabel" class="setting-label">分平台 Cookie（仅保存在本机 <code>.puremedia_settings.json</code>，权限 0600）</div>
+          <p id="platformCookiesHelp" class="setting-help">可直接从本机浏览器一键提取（纯本地读取、仅过滤以下 5 个平台域名，不上传任何服务器），也可手动粘贴请求头中的 <code>Cookie</code> 字符串。</p>
+          <div id="cookieImportBar" class="cookie-import-bar">
+            <select id="importBrowserSelect" class="select-input" aria-label="选择要导入的本机浏览器">
+              <option value="chrome">Google Chrome</option>
+              <option value="safari">Safari</option>
+              <option value="edge">Microsoft Edge</option>
+              <option value="firefox">Firefox</option>
+              <option value="brave">Brave</option>
+              <option value="chromium">Chromium</option>
+              <option value="vivaldi">Vivaldi</option>
+              <option value="opera">Opera</option>
+            </select>
+            <button id="importAllCookiesBtn" class="secondary-btn accent-outline" type="button">一键获取全部平台</button>
+          </div>
+          <div id="cookieImportNotice" class="cookie-import-notice hidden" aria-live="polite"></div>
+        </div>
+
+        <div class="cookie-fields">
+          <div class="cookie-field" data-cookie-platform="douyin">
+            <div class="cookie-field-head">
+              <label for="cookie_douyin">抖音 (Douyin)</label>
+              <div class="cookie-status-wrap">
+                <button type="button" class="mini-btn import-one-btn" data-import-cookie="douyin">一键获取</button>
+                <span class="cookie-badge" id="badge_douyin">未配置</span>
+                <button type="button" class="text-btn danger hidden" data-clear-cookie="douyin">清除</button>
+              </div>
+            </div>
+            <input id="cookie_douyin" type="password" class="text-input" placeholder="粘贴抖音 Cookie 字符串…" autocomplete="off" />
+          </div>
+
+          <div class="cookie-field" data-cookie-platform="xiaohongshu">
+            <div class="cookie-field-head">
+              <label for="cookie_xiaohongshu">小红书 (Xiaohongshu)</label>
+              <div class="cookie-status-wrap">
+                <button type="button" class="mini-btn import-one-btn" data-import-cookie="xiaohongshu">一键获取</button>
+                <span class="cookie-badge" id="badge_xiaohongshu">未配置</span>
+                <button type="button" class="text-btn danger hidden" data-clear-cookie="xiaohongshu">清除</button>
+              </div>
+            </div>
+            <input id="cookie_xiaohongshu" type="password" class="text-input" placeholder="粘贴小红书 Cookie（含 web_session / a1）…" autocomplete="off" />
+          </div>
+
+          <div class="cookie-field" data-cookie-platform="youtube">
+            <div class="cookie-field-head">
+              <label for="cookie_youtube">YouTube</label>
+              <div class="cookie-status-wrap">
+                <button type="button" class="mini-btn import-one-btn" data-import-cookie="youtube">一键获取</button>
+                <span class="cookie-badge" id="badge_youtube">未配置</span>
+                <button type="button" class="text-btn danger hidden" data-clear-cookie="youtube">清除</button>
+              </div>
+            </div>
+            <input id="cookie_youtube" type="password" class="text-input" placeholder="粘贴 YouTube Cookie 或 Netscape cookies.txt…" autocomplete="off" />
+          </div>
+
+          <div class="cookie-field" data-cookie-platform="x">
+            <div class="cookie-field-head">
+              <label for="cookie_x">X (Twitter)</label>
+              <div class="cookie-status-wrap">
+                <button type="button" class="mini-btn import-one-btn" data-import-cookie="x">一键获取</button>
+                <span class="cookie-badge" id="badge_x">未配置</span>
+                <button type="button" class="text-btn danger hidden" data-clear-cookie="x">清除</button>
+              </div>
+            </div>
+            <input id="cookie_x" type="password" class="text-input" placeholder="粘贴 X Cookie（含 auth_token / ct0）…" autocomplete="off" />
+          </div>
+
+          <div class="cookie-field" data-cookie-platform="tiktok">
+            <div class="cookie-field-head">
+              <label for="cookie_tiktok">TikTok</label>
+              <div class="cookie-status-wrap">
+                <button type="button" class="mini-btn import-one-btn" data-import-cookie="tiktok">一键获取</button>
+                <span class="cookie-badge" id="badge_tiktok">未配置</span>
+                <button type="button" class="text-btn danger hidden" data-clear-cookie="tiktok">清除</button>
+              </div>
+            </div>
+            <input id="cookie_tiktok" type="password" class="text-input" placeholder="粘贴 TikTok Cookie 字符串…" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button id="settingsCancelBtn" class="secondary-btn" type="button">取消</button>
+        <button id="settingsSaveBtn" class="primary-btn" type="button">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
