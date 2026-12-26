@@ -1311,7 +1311,7 @@
         showCookieImportNotice(msg, "warning");
         showToast("已完成部分平台 Cookie 导入", "success");
       } else {
-        const msg = `未在 ${browserName} 中找到 ${missParts.join("、")} 的有效 Cookie，请先在该浏览器打开并登录对应网站。`;
+        const msg = `未在 ${browserName} 中找到 ${missParts.join("、")} 的有效 Cookie。若刚刚登录，请刷新该网站页面等待 3～5 秒后再点一次「一键获取」。`;
         showCookieImportNotice(msg, "warning");
         showToast("未检测到对应平台的浏览器 Cookie", "info");
       }

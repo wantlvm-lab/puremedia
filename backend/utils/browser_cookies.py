@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
+import sqlite3
+import tempfile
 import time
 from dataclasses import dataclass
 from http.cookiejar import Cookie, CookieJar
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 PLATFORM_COOKIE_DOMAINS: dict[str, tuple[str, ...]] = {
     "douyin": ("douyin.com", "iesdouyin.com"),
@@ -36,6 +39,15 @@ SUPPORTED_IMPORT_BROWSERS: tuple[str, ...] = (
     "opera",
 )
 
+CHROMIUM_BASED_BROWSERS: set[str] = {
+    "chrome",
+    "edge",
+    "brave",
+    "chromium",
+    "vivaldi",
+    "opera",
+}
+
 BROWSER_DISPLAY_NAMES: dict[str, str] = {
     "chrome": "Google Chrome",
     "safari": "Safari",
@@ -46,6 +58,8 @@ BROWSER_DISPLAY_NAMES: dict[str, str] = {
     "vivaldi": "Vivaldi",
     "opera": "Opera",
 }
+
+_SKIPPED_PROFILE_NAMES = {"guest profile", "system profile", "snapshots"}
 
 
 class BrowserCookieImportError(RuntimeError):
@@ -59,6 +73,26 @@ class PlatformCookieImportResult:
     count: int
     logged_in_hint: bool
     cookie_value: str | None = None
+
+
+class _CaptureLogger:
+    """Logger compatible with yt-dlp's YDLLogger (accepts arbitrary kwargs like only_once)."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+        self.errors: list[str] = []
+
+    def debug(self, msg: str, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def info(self, msg: str, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def warning(self, msg: str, *args: Any, **kwargs: Any) -> None:
+        self.warnings.append(str(msg))
+
+    def error(self, msg: str, *args: Any, **kwargs: Any) -> None:
+        self.errors.append(str(msg))
 
 
 def detect_installed_browsers() -> list[str]:
@@ -133,6 +167,17 @@ def _domain_priority(cookie_domain: str, allowed_domains: tuple[str, ...]) -> in
     return 0
 
 
+def _normalize_cookie_expires(raw_expires: int | float | None) -> int | None:
+    """Convert Chromium FILETIME microseconds (since 1601) to Unix epoch seconds when needed."""
+    if not raw_expires or raw_expires <= 0:
+        return None
+    val = int(raw_expires)
+    if val > 10_000_000_000_000:
+        unix_sec = (val // 1_000_000) - 11_644_473_600
+        return unix_sec if unix_sec > 0 else None
+    return val
+
+
 def _format_netscape_cookies(cookies: list[Cookie]) -> str:
     lines = ["# Netscape HTTP Cookie File"]
     for c in cookies:
@@ -140,7 +185,8 @@ def _format_netscape_cookies(cookies: list[Cookie]) -> str:
         include_sub = "TRUE" if domain.startswith(".") else "FALSE"
         path = c.path or "/"
         secure = "TRUE" if c.secure else "FALSE"
-        expires = str(int(c.expires)) if c.expires else "0"
+        norm_exp = _normalize_cookie_expires(c.expires)
+        expires = str(norm_exp) if norm_exp else "0"
         lines.append(f"{domain}\t{include_sub}\t{path}\t{secure}\t{expires}\t{c.name}\t{c.value}")
     return "\n".join(lines) + "\n"
 
@@ -163,7 +209,8 @@ def extract_platform_cookies_from_jar(
         for c in all_cookies:
             if not c.name or c.value is None or c.value == "":
                 continue
-            if c.expires and c.expires > 0 and c.expires < ts:
+            exp = _normalize_cookie_expires(c.expires)
+            if exp is not None and exp < ts:
                 continue
             if _domain_matches(c.domain, allowed_domains):
                 matched.append(c)
@@ -183,7 +230,7 @@ def extract_platform_cookies_from_jar(
             key=lambda c: (
                 _domain_priority(c.domain, allowed_domains),
                 len((c.domain or "").lstrip(".")),
-                int(c.expires or 0),
+                _normalize_cookie_expires(c.expires) or 0,
             ),
             reverse=True,
         )
@@ -213,27 +260,212 @@ def extract_platform_cookies_from_jar(
     return results
 
 
+def _copy_sqlite_with_sidecars(db_path: Path, tmpdir: Path) -> Path:
+    """Copy a SQLite DB along with WAL/SHM/journal sidecar files so freshly written cookies are included."""
+    dst = tmpdir / "cookies.sqlite"
+    shutil.copy2(db_path, dst)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(f"{db_path}{suffix}")
+        if sidecar.exists() and sidecar.is_file():
+            try:
+                shutil.copy2(sidecar, Path(f"{dst}{suffix}"))
+            except OSError:
+                pass
+    return dst
+
+
+def _effective_db_mtime(db_path: Path) -> float:
+    mtimes = [db_path.stat().st_mtime]
+    for suffix in ("-wal", "-journal"):
+        sidecar = Path(f"{db_path}{suffix}")
+        if sidecar.exists():
+            try:
+                mtimes.append(sidecar.stat().st_mtime)
+            except OSError:
+                pass
+    return max(mtimes)
+
+
+def _find_chromium_cookie_dbs(browser_dir: Path, profile: str | None = None) -> list[tuple[str, Path, float]]:
+    """Find real user-profile Chromium Cookies SQLite files (excluding extensions/system profiles), newest first."""
+    found: list[tuple[str, Path, float]] = []
+    if not browser_dir.exists():
+        return found
+
+    def _check_profile_dir(pdir: Path, label: str) -> None:
+        for rel in (Path("Cookies"), Path("Network") / "Cookies"):
+            cand = pdir / rel
+            if cand.is_file():
+                try:
+                    found.append((label, cand, _effective_db_mtime(cand)))
+                except OSError:
+                    pass
+                return
+
+    if profile:
+        p_path = Path(profile)
+        target_dir = p_path if p_path.is_absolute() else (browser_dir / profile)
+        _check_profile_dir(target_dir, target_dir.name)
+        return found
+
+    # Direct Cookies file (Opera / single-profile layouts)
+    _check_profile_dir(browser_dir, browser_dir.name)
+
+    # Multi-profile layouts: Default, Profile 1, Profile 2, ...
+    try:
+        for child in browser_dir.iterdir():
+            if not child.is_dir():
+                continue
+            if child.name.lower() in _SKIPPED_PROFILE_NAMES:
+                continue
+            _check_profile_dir(child, child.name)
+    except OSError:
+        pass
+
+    found.sort(key=lambda item: item[2], reverse=True)
+    return found
+
+
+def _extract_chromium_multi_profile_sync(
+    browser: str,
+    platforms: list[str],
+    profile: str | None = None,
+) -> dict[str, PlatformCookieImportResult]:
+    """Scan all Chromium profiles (with WAL sidecars), decrypt only target domains, and pick best profile per platform."""
+    from yt_dlp.cookies import (
+        _get_chromium_based_browser_settings,
+        _get_column_names,
+        _process_chrome_cookie,
+        get_cookie_decryptor,
+    )
+
+    logger = _CaptureLogger()
+    config = _get_chromium_based_browser_settings(browser)
+    browser_dir = Path(config["browser_dir"])
+    dbs = _find_chromium_cookie_dbs(browser_dir, profile=profile)
+    if not dbs:
+        bname = BROWSER_DISPLAY_NAMES.get(browser, browser)
+        raise BrowserCookieImportError(
+            f"未在本机找到 {bname} 的 Cookie 数据库，请确认已安装该浏览器并打开过对应网站。"
+        )
+
+    # Build SQL WHERE clause limited strictly to the requested platform domains
+    all_domains: list[str] = []
+    for p in platforms:
+        all_domains.extend(PLATFORM_COOKIE_DOMAINS.get(p, ()))
+    where_clauses = " OR ".join(["host_key LIKE ?" for _ in all_domains])
+    where_params = [f"%{dom}%" for dom in all_domains]
+
+    decryptors_by_ver: dict[int, Any] = {}
+    best_per_platform: dict[str, tuple[tuple[int, int, float], PlatformCookieImportResult]] = {}
+    total_rows_seen = 0
+    total_decrypted = 0
+    total_failed = 0
+
+    for _prof_name, db_path, db_mtime in dbs:
+        with tempfile.TemporaryDirectory(prefix="pm_cookies_") as tmpdir:
+            conn: sqlite3.Connection | None = None
+            try:
+                copied = _copy_sqlite_with_sidecars(db_path, Path(tmpdir))
+                conn = sqlite3.connect(str(copied))
+                cur = conn.cursor()
+                meta_row = cur.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+                meta_version = int(meta_row[0]) if meta_row else 0
+
+                if meta_version not in decryptors_by_ver:
+                    decryptors_by_ver[meta_version] = get_cookie_decryptor(
+                        config["browser_dir"],
+                        config["keyring_name"],
+                        logger,
+                        keyring=None,
+                        meta_version=meta_version,
+                    )
+                decryptor = decryptors_by_ver[meta_version]
+
+                conn.text_factory = bytes
+                col_names = _get_column_names(cur, "cookies")
+                secure_col = "is_secure" if "is_secure" in col_names else "secure"
+                rows = cur.execute(
+                    f"SELECT host_key, name, value, encrypted_value, path, expires_utc, {secure_col} "
+                    f"FROM cookies WHERE {where_clauses}",
+                    where_params,
+                ).fetchall()
+
+                jar = CookieJar()
+                for row in rows:
+                    total_rows_seen += 1
+                    _, cookie = _process_chrome_cookie(decryptor, *row)
+                    if cookie is None:
+                        total_failed += 1
+                        continue
+                    total_decrypted += 1
+                    jar.set_cookie(cookie)
+
+                prof_results = extract_platform_cookies_from_jar(jar, platforms)
+                for plat, res in prof_results.items():
+                    if not res.found:
+                        continue
+                    rank = (1 if res.logged_in_hint else 0, res.count, db_mtime)
+                    prev = best_per_platform.get(plat)
+                    if prev is None or rank > prev[0]:
+                        best_per_platform[plat] = (rank, res)
+            except PermissionError:
+                raise
+            except Exception as exc:
+                logger.warning(f"Failed reading profile {_prof_name}: {exc}")
+            finally:
+                if conn is not None:
+                    conn.close()
+
+    # If target domain rows existed in Chrome's DB, but EVERY single one failed decryption,
+    # surface a clear macOS Keychain / decryption error instead of misleading "not found"!
+    if total_rows_seen > 0 and total_decrypted == 0 and total_failed > 0:
+        warn_blob = " ".join(logger.warnings + logger.errors).lower()
+        if "no key" in warn_blob or "find-generic-password" in warn_blob or "key is wrong" in warn_blob:
+            raise BrowserCookieImportError(
+                "读取浏览器加密 Cookie 失败（系统钥匙串未授权）：请在 macOS 弹出的「钥匙串」提示中点击「允许」后重试。"
+            )
+        raise BrowserCookieImportError(
+            f"在 {BROWSER_DISPLAY_NAMES.get(browser, browser)} 中检测到 {total_rows_seen} 条目标 Cookie，但全部解密失败，请检查系统钥匙串授权。"
+        )
+
+    final_results: dict[str, PlatformCookieImportResult] = {}
+    for plat in platforms:
+        if plat in best_per_platform:
+            final_results[plat] = best_per_platform[plat][1]
+        else:
+            final_results[plat] = PlatformCookieImportResult(
+                platform=plat,
+                found=False,
+                count=0,
+                logged_in_hint=False,
+                cookie_value=None,
+            )
+    return final_results
+
+
 def _load_browser_cookie_jar_sync(browser: str, profile: str | None = None) -> CookieJar:
     try:
         from yt_dlp.cookies import extract_cookies_from_browser
     except Exception as exc:
         raise BrowserCookieImportError(f"当前环境未安装 yt-dlp Cookie 模块：{exc}") from exc
 
-    class _SilentLogger:
-        def debug(self, msg: str) -> None:
-            pass
+    logger = _CaptureLogger()
+    return extract_cookies_from_browser(browser, profile=profile or None, logger=logger)
 
-        def info(self, msg: str) -> None:
-            pass
 
-        def warning(self, msg: str) -> None:
-            pass
-
-        def error(self, msg: str) -> None:
-            pass
-
+def _import_sync(
+    browser: str,
+    valid_platforms: list[str],
+    profile: str | None = None,
+) -> dict[str, PlatformCookieImportResult]:
     try:
-        return extract_cookies_from_browser(browser, profile=profile or None, logger=_SilentLogger())
+        if browser in CHROMIUM_BASED_BROWSERS:
+            return _extract_chromium_multi_profile_sync(browser, valid_platforms, profile=profile)
+        jar = _load_browser_cookie_jar_sync(browser, profile=profile)
+        return extract_platform_cookies_from_jar(jar, valid_platforms)
+    except BrowserCookieImportError:
+        raise
     except FileNotFoundError as exc:
         bname = BROWSER_DISPLAY_NAMES.get(browser, browser)
         raise BrowserCookieImportError(
@@ -276,5 +508,4 @@ async def import_cookies_from_local_browser(
     if not valid_platforms:
         raise BrowserCookieImportError("未指定有效的目标平台")
 
-    jar = await asyncio.to_thread(_load_browser_cookie_jar_sync, cleaned_browser, profile)
-    return extract_platform_cookies_from_jar(jar, valid_platforms)
+    return await asyncio.to_thread(_import_sync, cleaned_browser, valid_platforms, profile)

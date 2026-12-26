@@ -142,7 +142,7 @@ def test_browser_cookie_import_filters_domains_and_never_leaks_secrets(tmp_path,
     monkeypatch.setattr(extractors_pkg, "settings_manager", isolated)
     monkeypatch.setattr(bc_mod, "_load_browser_cookie_jar_sync", lambda browser, profile=None: jar)
 
-    resp = client.post("/api/settings/import-browser-cookies", json={"browser": "chrome"})
+    resp = client.post("/api/settings/import-browser-cookies", json={"browser": "firefox"})
     assert resp.status_code == 200
     body_text = resp.text
     # Ensure ZERO raw cookie secrets are ever returned in API responses
@@ -167,6 +167,87 @@ def test_browser_cookie_import_filters_domains_and_never_leaks_secrets(tmp_path,
 
     bad = client.post("/api/settings/import-browser-cookies", json={"browser": "invalid_browser"})
     assert bad.status_code == 400
+
+
+def test_chromium_multi_profile_picks_logged_in_profile_and_converts_filetime(tmp_path, monkeypatch):
+    import os
+    import sqlite3
+    import time
+
+    import yt_dlp.cookies as ytdlp_cookies
+    import backend.utils.browser_cookies as bc_mod
+
+    browser_dir = tmp_path / "Chrome"
+    p1 = browser_dir / "Profile 1"
+    p4 = browser_dir / "Profile 4"
+    p1.mkdir(parents=True)
+    p4.mkdir(parents=True)
+
+    now = int(time.time())
+    future_filetime = (now + 86400 + 11_644_473_600) * 1_000_000
+    expired_filetime = (now - 3600 + 11_644_473_600) * 1_000_000
+
+    def _create_db(db_path, rows):
+        conn = sqlite3.connect(str(db_path))
+        conn.execute("CREATE TABLE meta (key TEXT, value TEXT)")
+        conn.execute("INSERT INTO meta VALUES ('version', '24')")
+        conn.execute(
+            "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, "
+            "path TEXT, expires_utc INTEGER, is_secure INTEGER)"
+        )
+        conn.executemany("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        conn.commit()
+        conn.close()
+
+    # Profile 1 (older mtime): has logged-in Xiaohongshu cookies + expired cookie + YouTube FILETIME cookie
+    _create_db(
+        p1 / "Cookies",
+        [
+            (".xiaohongshu.com", "web_session", "XHS_LOGGED_IN", b"", "/", future_filetime, 1),
+            (".xiaohongshu.com", "a1", "XHS_A1", b"", "/", future_filetime, 1),
+            (".xiaohongshu.com", "old_tok", "EXPIRED", b"", "/", expired_filetime, 1),
+            (".youtube.com", "SAPISID", "YT_SAPI", b"", "/", future_filetime, 1),
+        ],
+    )
+    # Profile 4 (newer mtime): has NO Xiaohongshu cookies, only guest YouTube
+    _create_db(
+        p4 / "Cookies",
+        [
+            (".youtube.com", "VISITOR_INFO1_LIVE", "GUEST_ONLY", b"", "/", future_filetime, 1),
+        ],
+    )
+    os.utime(p1 / "Cookies", (now - 600, now - 600))
+    os.utime(p4 / "Cookies", (now, now))
+
+    class _DummyDecryptor:
+        def decrypt(self, val):
+            return None
+
+    monkeypatch.setattr(
+        ytdlp_cookies,
+        "_get_chromium_based_browser_settings",
+        lambda b: {"browser_dir": str(browser_dir), "keyring_name": "Chrome", "supports_profiles": True},
+    )
+    monkeypatch.setattr(
+        ytdlp_cookies,
+        "get_cookie_decryptor",
+        lambda *args, **kwargs: _DummyDecryptor(),
+    )
+
+    res = bc_mod._extract_chromium_multi_profile_sync("chrome", ["xiaohongshu", "youtube"])
+    assert res["xiaohongshu"].found is True
+    assert res["xiaohongshu"].logged_in_hint is True
+    assert res["xiaohongshu"].count == 2
+    assert "web_session=XHS_LOGGED_IN" in (res["xiaohongshu"].cookie_value or "")
+    assert "EXPIRED" not in (res["xiaohongshu"].cookie_value or "")
+
+    # For YouTube, Profile 1 (logged_in_hint=True) beats Profile 4 (newer mtime but guest-only),
+    # and FILETIME expires_utc is converted to valid Unix epoch seconds (10 digits, not 17!)
+    assert res["youtube"].found is True
+    assert res["youtube"].logged_in_hint is True
+    yt_val = res["youtube"].cookie_value or ""
+    assert "YT_SAPI" in yt_val
+    assert str(now + 86400) in yt_val
 
 
 def test_public_mode_isolates_settings_blocks_server_browser_and_ignores_server_cookies(tmp_path, monkeypatch):
