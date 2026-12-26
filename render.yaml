@@ -3,6 +3,8 @@ services:
     name: puremedia
     runtime: docker
     plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /api/health
     envVars:
       - key: PUREMEDIA_MODE
@@ -10,6 +12,6 @@ services:
       - key: PUREMEDIA_CORS_ORIGINS
         value: "*"
       - key: PUREMEDIA_MAX_CONCURRENT_JOBS
-        value: "3"
+        value: "2"
       - key: PUREMEDIA_RATE_LIMIT_PER_MIN
         value: "30"

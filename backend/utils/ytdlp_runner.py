@@ -365,9 +365,18 @@ class _DownloadProgressTracker:
         return None
 
 
+_CACHED_YTDLP_VERSION: str | None = None
+_CACHED_YTDLP_CHECKED: bool = False
+
+
 async def get_ytdlp_version() -> str | None:
+    global _CACHED_YTDLP_VERSION, _CACHED_YTDLP_CHECKED
+    if _CACHED_YTDLP_CHECKED:
+        return _CACHED_YTDLP_VERSION
     exe = find_executable("yt-dlp")
     if not exe:
+        _CACHED_YTDLP_CHECKED = True
+        _CACHED_YTDLP_VERSION = None
         return None
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -378,7 +387,9 @@ async def get_ytdlp_version() -> str | None:
         )
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
         if proc.returncode == 0:
-            return stdout.decode("utf-8", errors="replace").strip()
+            _CACHED_YTDLP_VERSION = stdout.decode("utf-8", errors="replace").strip()
+            _CACHED_YTDLP_CHECKED = True
+            return _CACHED_YTDLP_VERSION
     except Exception:
         return None
     return None

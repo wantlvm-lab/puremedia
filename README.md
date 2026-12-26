@@ -57,7 +57,10 @@ docker compose up -d --build
 启动后访问 `http://<服务器IP>:8765`（公网建议前置 Nginx / Caddy 配置 HTTPS）。
 
 也可以直接导入到支持 Dockerfile 的云平台：
-- **Render（Free 套餐）**：已内置 [`render.yaml`](render.yaml)，在 Render 新建 Blueprint / Web Service 关联本仓库即可自动构建上线。
+- **Render（Free 套餐，推荐一键上线）**：已内置 [`render.yaml`](render.yaml)，点击下方按钮即可直接以 `PUREMEDIA_MODE=public` 免费部署：
+
+  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wantlvm-lab/puremedia)
+
 - **Hugging Face Spaces（Docker SDK 免费版）**：创建 Docker Space 并设置 `app_port: 8765` 即可免费运行（2 vCPU / 16GB RAM）。
 
 ## 环境变量配置

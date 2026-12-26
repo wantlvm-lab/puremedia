@@ -21,4 +21,4 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 EXPOSE 8765
 
-CMD ["sh", "-c", "uvicorn backend.main:app --host ${HOST:-0.0.0.0} --port ${PORT:-8765}"]
+CMD ["sh", "-c", "uvicorn backend.main:app --host ${HOST:-0.0.0.0} --port ${PORT:-8765} --workers 1 --proxy-headers --forwarded-allow-ips '*'"]
