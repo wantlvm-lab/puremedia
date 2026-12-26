@@ -250,6 +250,23 @@ def test_chromium_multi_profile_picks_logged_in_profile_and_converts_filetime(tm
     assert str(now + 86400) in yt_val
 
 
+def test_chromium_permission_error_is_not_swallowed_as_not_found(tmp_path, monkeypatch):
+    import pytest
+
+    import backend.utils.browser_cookies as bc_mod
+
+    browser_dir = tmp_path / "Chrome"
+    browser_dir.mkdir()
+
+    def _deny_iterdir(self):
+        raise PermissionError(1, "Operation not permitted", str(self))
+
+    monkeypatch.setattr(type(browser_dir), "iterdir", _deny_iterdir)
+
+    with pytest.raises(PermissionError):
+        bc_mod._find_chromium_cookie_dbs(browser_dir)
+
+
 def test_public_mode_isolates_settings_blocks_server_browser_and_ignores_server_cookies(tmp_path, monkeypatch):
     import backend.extractors as extractors_pkg
     import backend.main as main_mod

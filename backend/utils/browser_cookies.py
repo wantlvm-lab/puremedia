@@ -295,9 +295,17 @@ def _find_chromium_cookie_dbs(browser_dir: Path, profile: str | None = None) -> 
     def _check_profile_dir(pdir: Path, label: str) -> None:
         for rel in (Path("Cookies"), Path("Network") / "Cookies"):
             cand = pdir / rel
-            if cand.is_file():
+            try:
+                is_f = cand.is_file()
+            except PermissionError:
+                raise
+            except OSError:
+                continue
+            if is_f:
                 try:
                     found.append((label, cand, _effective_db_mtime(cand)))
+                except PermissionError:
+                    raise
                 except OSError:
                     pass
                 return
@@ -313,14 +321,24 @@ def _find_chromium_cookie_dbs(browser_dir: Path, profile: str | None = None) -> 
 
     # Multi-profile layouts: Default, Profile 1, Profile 2, ...
     try:
-        for child in browser_dir.iterdir():
-            if not child.is_dir():
-                continue
-            if child.name.lower() in _SKIPPED_PROFILE_NAMES:
-                continue
-            _check_profile_dir(child, child.name)
+        children = list(browser_dir.iterdir())
+    except PermissionError:
+        raise
     except OSError:
-        pass
+        children = []
+
+    for child in children:
+        try:
+            is_d = child.is_dir()
+        except PermissionError:
+            raise
+        except OSError:
+            continue
+        if not is_d:
+            continue
+        if child.name.lower() in _SKIPPED_PROFILE_NAMES:
+            continue
+        _check_profile_dir(child, child.name)
 
     found.sort(key=lambda item: item[2], reverse=True)
     return found
@@ -472,12 +490,16 @@ def _import_sync(
             f"未在本机找到 {bname} 的 Cookie 数据库，请确认已安装该浏览器并打开过对应网站。"
         ) from exc
     except PermissionError as exc:
+        bname = BROWSER_DISPLAY_NAMES.get(browser, browser)
         if browser == "safari":
             raise BrowserCookieImportError(
-                "macOS 限制读取 Safari Cookie：请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中勾选终端，"
-                "或切换为 Chrome / Edge / Firefox 后重试。"
+                "macOS 限制读取 Safari Cookie：请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中勾选当前运行 PureMedia 的终端，"
+                "重启终端后再试，或切换为 Chrome / Edge / Firefox。"
             ) from exc
-        raise BrowserCookieImportError(f"无权读取浏览器 Cookie 数据库：{exc}") from exc
+        raise BrowserCookieImportError(
+            f"macOS 拒绝当前终端访问 {bname} 的数据目录：请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」"
+            "（或「App 数据访问」权限）中允许你启动 ./start.sh 的终端应用（如 Ghostty / Terminal / iTerm），重启终端后再试。"
+        ) from exc
     except Exception as exc:
         msg = str(exc)
         low = msg.lower()
